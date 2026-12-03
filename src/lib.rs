@@ -1,7 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 // SigmaOS-mesa-utils - Mesa 3D Graphics Utilities component
 // mesa-utils-style GPU info tools (glxinfo, glxgears equivalents),
-// inspired by Arch's mesa-utils package.
+// SigmaOS-native component's mesa-utils package.
 
 use std::fmt;
 
