@@ -221,6 +221,272 @@ impl GlProfile {
 }
 
 // ============================================================================
+// REAL COLLECTORS — sysfs DRM, glxinfo, vulkaninfo, ICD manifests
+// ============================================================================
+
+use std::path::PathBuf;
+use std::process::Command;
+
+/// A Vulkan ICD (Installable Client Driver) manifest entry.
+#[derive(Debug, Clone)]
+pub struct IcdInfo {
+    /// Manifest file name (e.g. `intel_icd.json`)
+    pub name: String,
+    pub path: PathBuf,
+    /// `library_path` from the JSON manifest
+    pub library_path: String,
+    /// `api_version` from the JSON manifest
+    pub api_version: String,
+}
+
+/// Extract `"key": "value"` string fields from a flat JSON manifest.
+fn json_str(text: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let pos = text.find(&needle)? + needle.len();
+    let rest = text[pos..].trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+/// Scan standard Vulkan ICD directories for driver manifests.
+pub fn discover_icds() -> Vec<IcdInfo> {
+    let mut out = Vec::new();
+    for dir in [
+        "/usr/share/vulkan/icd.d",
+        "/etc/vulkan/icd.d",
+        "/usr/local/share/vulkan/icd.d",
+    ] {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let path = e.path();
+            if path.extension().is_none_or(|x| x != "json") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            out.push(IcdInfo {
+                name: e.file_name().to_string_lossy().to_string(),
+                path: path.clone(),
+                library_path: json_str(&text, "library_path").unwrap_or_default(),
+                api_version: json_str(&text, "api_version").unwrap_or_default(),
+            });
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// Parse `glxinfo` output into [`GlInfo`]. Returns `None` when the output
+/// lacks the mandatory OpenGL strings (e.g. indirect-only or failed run).
+pub fn gl_info_from_glxinfo(text: &str) -> Option<GlInfo> {
+    let field = |prefix: &str| -> Option<String> {
+        text.lines()
+            .find_map(|l| l.trim().strip_prefix(prefix).map(|v| v.trim().to_string()))
+    };
+
+    let vendor = field("OpenGL vendor string:")?;
+    let renderer = field("OpenGL renderer string:")?;
+
+    // Prefer the core-profile version/GLSL lines; fall back to the
+    // compatibility-profile lines.
+    let (version_line, profile) = if let Some(v) = field("OpenGL core profile version string:") {
+        (v, GlProfile::Core)
+    } else if let Some(v) = field("OpenGL ES profile version string:") {
+        (v, GlProfile::Es)
+    } else {
+        (field("OpenGL version string:")?, GlProfile::Compatibility)
+    };
+    let version_token = version_line.split_whitespace().next()?;
+    let mut it = version_token.split('.');
+    let major: u32 = it.next()?.parse().ok()?;
+    let minor: u32 = it.next().unwrap_or("0").parse().ok()?;
+
+    let glsl_version = field("OpenGL core profile shading language version string:")
+        .or_else(|| field("OpenGL shading language version string:"))
+        .or_else(|| field("OpenGL ES profile shading language version string:"))
+        .unwrap_or_default();
+
+    // Extensions: the section introduced by a line that is exactly
+    // "OpenGL extensions:" (not "... core profile extensions:"). Entries
+    // are comma-separated GL_* names on indented lines.
+    let mut extensions = Vec::new();
+    let mut in_ext = false;
+    for line in text.lines() {
+        if line.trim() == "OpenGL extensions:" {
+            in_ext = true;
+            continue;
+        }
+        if in_ext {
+            if !line.starts_with(' ') && !line.starts_with('\t') {
+                break;
+            }
+            for tok in line.split(',') {
+                let t = tok.trim();
+                if t.starts_with("GL_") && !extensions.iter().any(|e| e == t) {
+                    extensions.push(t.to_string());
+                }
+            }
+        }
+    }
+
+    Some(GlInfo {
+        renderer,
+        vendor,
+        version: GlVersion::new(major, minor, profile),
+        glsl_version,
+        direct_rendering: text.lines().any(|l| l.trim() == "direct rendering: Yes"),
+        extensions,
+        memory: GlMemory::default(),
+    })
+}
+
+/// Run `glxinfo` and parse its output. `None` if the binary is missing or
+/// fails (e.g. no DISPLAY).
+pub fn glxinfo_info() -> Option<GlInfo> {
+    let out = Command::new("glxinfo").output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    gl_info_from_glxinfo(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Parse `vulkaninfo --summary` output, taking the first physical device.
+pub fn vulkan_info_from_summary(text: &str) -> Option<VulkanInfo> {
+    let field = |prefix: &str| -> Option<String> {
+        text.lines().find_map(|l| {
+            l.trim()
+                .strip_prefix(prefix)
+                .map(|v| v.trim().trim_start_matches('=').trim().to_string())
+        })
+    };
+    let api_version = field("apiVersion")?;
+    let driver_version = field("driverVersion").unwrap_or_default();
+    let device_name = field("deviceName").unwrap_or_default();
+    let vendor_name = field("driverName").unwrap_or_default();
+    let device_type = field("deviceType").unwrap_or_default();
+
+    // Instance extension names (VK_* lines under "Instance Extensions:").
+    let mut extensions = Vec::new();
+    let mut in_ext = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("Instance Extensions:") {
+            in_ext = true;
+            continue;
+        }
+        if in_ext {
+            if t.is_empty() {
+                break;
+            }
+            if let Some(name) = t.split_whitespace().next() {
+                if name.starts_with("VK_") {
+                    extensions.push(name.to_string());
+                }
+            }
+        }
+    }
+
+    Some(VulkanInfo {
+        device_name,
+        vendor_name,
+        api_version,
+        driver_version,
+        discrete: device_type.contains("DISCRETE"),
+        extensions,
+        queue_families: 0,
+        max_image_dim_2d: 0,
+        max_push_constants: 0,
+    })
+}
+
+/// Run `vulkaninfo --summary` and parse the first GPU block.
+pub fn vulkaninfo_info() -> Option<VulkanInfo> {
+    let out = Command::new("vulkaninfo").arg("--summary").output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    vulkan_info_from_summary(&String::from_utf8_lossy(&out.stdout))
+}
+
+impl GpuQuery {
+    /// Populate `gpus` from `/sys/class/drm`, `opengl` via `glxinfo`, and
+    /// `vulkan` via `vulkaninfo --summary`. Each collector is independent;
+    /// missing tools leave the corresponding field `None`.
+    pub fn collect() -> Self {
+        let mut q = Self::default();
+        q.discover_gpus();
+        q.opengl = glxinfo_info();
+        q.vulkan = vulkaninfo_info();
+        q
+    }
+
+    /// Discover DRM devices under `/sys/class/drm/cardN` (primary nodes
+    /// only — connector/render entries are skipped). Returns the number
+    /// of GPUs found.
+    pub fn discover_gpus(&mut self) -> usize {
+        let mut found = Vec::new();
+        let Ok(rd) = std::fs::read_dir("/sys/class/drm") else {
+            return 0;
+        };
+        for e in rd.flatten() {
+            let node = e.file_name().to_string_lossy().to_string();
+            // primary card nodes only: card0, card1, ... (no -DP-1 etc.)
+            if !node
+                .strip_prefix("card")
+                .is_some_and(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit()))
+            {
+                continue;
+            }
+            let dev = e.path().join("device");
+            let read = |f: &str| std::fs::read_to_string(dev.join(f)).ok();
+            let (Some(vendor), Some(device)) = (read("vendor"), read("device")) else {
+                continue;
+            };
+            let pci_id = format!(
+                "{}:{}",
+                vendor.trim().trim_start_matches("0x"),
+                device.trim().trim_start_matches("0x")
+            );
+            let driver = std::fs::read_link(dev.join("driver"))
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+                .unwrap_or_default();
+            let vram_mb = read("mem_info_vram_total")
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .map(|b| b / (1024 * 1024))
+                .unwrap_or(0);
+            let name = read("product_name")
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| format!("GPU {pci_id}"));
+            let is_integrated = matches!(
+                driver.as_str(),
+                "i915" | "xe" | "vc4" | "msm" | "panfrost" | "lima"
+            );
+            let gpu = GpuDevice {
+                name,
+                vendor: driver.clone(),
+                pci_id,
+                driver,
+                vram_mb,
+                is_integrated,
+                is_discrete: vram_mb > 0 && !is_integrated,
+            };
+            found.push(gpu);
+        }
+        found.sort_by(|a, b| a.pci_id.cmp(&b.pci_id));
+        let n = found.len();
+        self.gpus = found;
+        n
+    }
+}
+
+// ============================================================================
 // ERRORS
 // ============================================================================
 
