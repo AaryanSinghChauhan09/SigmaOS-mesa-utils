@@ -27,7 +27,11 @@ pub enum GlProfile {
 
 impl GlVersion {
     pub fn new(major: u32, minor: u32, profile: GlProfile) -> Self {
-        Self { major, minor, profile }
+        Self {
+            major,
+            minor,
+            profile,
+        }
     }
 
     pub fn as_string(&self) -> String {
@@ -86,7 +90,9 @@ pub struct GlMemory {
 
 impl GlMemory {
     pub fn usage_percent(&self) -> f64 {
-        if self.total_mb == 0 { return 0.0; }
+        if self.total_mb == 0 {
+            return 0.0;
+        }
         self.used_mb as f64 / self.total_mb as f64 * 100.0
     }
 }
@@ -150,7 +156,13 @@ pub struct GpuDevice {
 
 impl GpuDevice {
     pub fn type_str(&self) -> &'static str {
-        if self.is_discrete { "discrete" } else if self.is_integrated { "integrated" } else { "unknown" }
+        if self.is_discrete {
+            "discrete"
+        } else if self.is_integrated {
+            "integrated"
+        } else {
+            "unknown"
+        }
     }
 }
 
@@ -161,19 +173,30 @@ impl GpuDevice {
 /// Generate glxinfo-style report
 pub fn glxinfo_report(info: &GlInfo) -> String {
     let mut out = String::new();
-    out.push_str(&format!("name of display: :0\n"));
-    out.push_str(&format!("display: :0  screen: 0\n"));
+    out.push_str("name of display: :0\n");
+    out.push_str("display: :0  screen: 0\n");
     out.push_str(&format!("direct rendering: {}\n", info.direct_rendering));
     out.push_str(&format!("server glx vendor string: {}\n", info.vendor));
     out.push_str(&format!("client glx vendor string: {}\n", info.vendor));
     out.push_str(&format!("OpenGL vendor string: {}\n", info.vendor));
     out.push_str(&format!("OpenGL renderer string: {}\n", info.renderer));
-    out.push_str(&format!("OpenGL core profile version string: {} Core Profile Context {}\n",
-        info.version.as_string(), info.version.profile.as_str()));
-    out.push_str(&format!("OpenGL shading language version string: {}\n", info.glsl_version));
-    out.push_str(&format!("OpenGL memory info: {} MB total, {} MB free\n",
-        info.memory.total_mb, info.memory.free_mb));
-    out.push_str(&format!("{} extensions supported\n", info.extension_count()));
+    out.push_str(&format!(
+        "OpenGL core profile version string: {} Core Profile Context {}\n",
+        info.version.as_string(),
+        info.version.profile.as_str()
+    ));
+    out.push_str(&format!(
+        "OpenGL shading language version string: {}\n",
+        info.glsl_version
+    ));
+    out.push_str(&format!(
+        "OpenGL memory info: {} MB total, {} MB free\n",
+        info.memory.total_mb, info.memory.free_mb
+    ));
+    out.push_str(&format!(
+        "{} extensions supported\n",
+        info.extension_count()
+    ));
     if info.extension_count() > 0 {
         out.push_str("GLX extensions:\n");
         for ext in info.extensions.iter().take(20) {
@@ -248,7 +271,11 @@ mod tests {
             glsl_version: "4.60".into(),
             direct_rendering: true,
             extensions: vec!["GL_ARB_compute_shader".into(), "GL_ARB_ray_tracing".into()],
-            memory: GlMemory { total_mb: 20480, free_mb: 18000, used_mb: 2480 },
+            memory: GlMemory {
+                total_mb: 20480,
+                free_mb: 18000,
+                used_mb: 2480,
+            },
         };
         assert!(info.has_extension("GL_ARB_compute_shader"));
         assert!(!info.has_extension("GL_ARB_tessellation_shader"));
@@ -267,7 +294,11 @@ mod tests {
             glsl_version: "4.60".into(),
             direct_rendering: true,
             extensions: vec!["GL_EXT_direct_state_access".into()],
-            memory: GlMemory { total_mb: 512, free_mb: 400, used_mb: 112 },
+            memory: GlMemory {
+                total_mb: 512,
+                free_mb: 400,
+                used_mb: 112,
+            },
         };
         let report = glxinfo_report(&info);
         assert!(report.contains("Intel UHD 770"));
@@ -309,7 +340,11 @@ mod tests {
 
     #[test]
     fn test_memory_usage() {
-        let mem = GlMemory { total_mb: 0, free_mb: 0, used_mb: 0 };
+        let mem = GlMemory {
+            total_mb: 0,
+            free_mb: 0,
+            used_mb: 0,
+        };
         assert_eq!(mem.usage_percent(), 0.0);
     }
 }
