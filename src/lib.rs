@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SigmaOS-mesa-utils - Mesa 3D Graphics Utilities component
 // mesa-utils-style GPU info tools (glxinfo, glxgears equivalents),

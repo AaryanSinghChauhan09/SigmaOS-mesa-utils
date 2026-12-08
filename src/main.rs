@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! mesa-utils — GPU/OpenGL/Vulkan information tools.
 //!
 //! Commands:
