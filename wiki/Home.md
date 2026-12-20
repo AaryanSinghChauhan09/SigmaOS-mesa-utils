@@ -1,6 +1,6 @@
 # SigmaOS-mesa-utils
 
-SigmaOS SigmaOS-mesa-utils component
+mesa-utils — GPU/OpenGL/Vulkan information tools.
 
 ## Overview
 
