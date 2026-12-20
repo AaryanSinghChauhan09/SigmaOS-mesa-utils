@@ -3,7 +3,7 @@ name = "SigmaOS-mesa-utils"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "SigmaOS SigmaOS-mesa-utils component"
+description = "mesa-utils — GPU/OpenGL/Vulkan information tools"
 upstream = []
 
 [contract]
