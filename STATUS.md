@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** SigmaOS SigmaOS-mesa-utils component
+- **Description:** mesa-utils — GPU/OpenGL/Vulkan information tools
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-mesa-utils` · Version `0.1.0` · Kind `component` · Category `Components`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
