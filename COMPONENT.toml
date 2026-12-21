@@ -7,7 +7,7 @@ description = "mesa-utils — GPU/OpenGL/Vulkan information tools"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["mesa-utils", "sigmaos-mesa-utils"]
 depends_on = []
 
 [maturity]
