@@ -4,7 +4,7 @@ mesa-utils — GPU/OpenGL/Vulkan information tools
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `mesa-utils`, `sigmaos-mesa-utils`
 - **Maturity:** Implemented
 - **Language:** rust
 
