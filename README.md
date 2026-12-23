@@ -1,6 +1,6 @@
 # SigmaOS-mesa-utils
 
-- **Description:** mesa-utils — GPU/OpenGL/Vulkan information tools
+- **Description:** GPU/OpenGL/Vulkan information tools
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~755 non-empty LOC
 - **Tests:** `tests/` present

@@ -1,6 +1,6 @@
 # SigmaOS-mesa-utils Component Wiki
 
-mesa-utils — GPU/OpenGL/Vulkan information tools
+GPU/OpenGL/Vulkan information tools
 
 ## Component contract
 
